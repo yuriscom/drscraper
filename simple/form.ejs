@@ -1,0 +1,84 @@
+<html>
+<head>
+    <title>Scraper</title>
+    <link rel="stylesheet" href="/stylesheets/w3.css">
+    <link rel="stylesheet" href="/stylesheets/style.css">
+    <style>
+        tr > td { padding-bottom: 1em; }
+        select, input[type="text"] { width: 240px; }
+        .radio-group { display: flex; align-items: center; }
+        .radio-group input[type="radio"] { width: 30px; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+<nav class="w3-bar w3-border w3-light-grey" role="navigation">
+    <div class="w3-bar-item w3-text-grey">Scraper</div>
+    <a class="w3-bar-item w3-button" href="/">Home</a>
+    <% if (user) { %>
+        <a class="w3-bar-item w3-button" href="/logout">Log Out</a>
+    <% } else { %>
+        <a class="w3-bar-item w3-button" href="/login">Log In</a>
+    <% } %>
+</nav>
+<% if (user) { %>
+    <form action="/download" method="get" id="search-form">
+        <fieldset>
+            <table>
+                <tr>
+                    <td>Select Doctor Type:</td>
+                    <td>
+                        <div class="radio-group">
+                            <input type="radio" id="familyDoctor" name="doctorType" value="family" <%= query.doctorType === 'spec' ? '' : 'checked' %> />
+                            <label for="familyDoctor">Family Doctor</label>
+                            <input type="radio" id="specialization" name="doctorType" value="spec" <%= query.doctorType === 'spec' ? 'checked' : '' %> />
+                            <label for="specialization">Specialization</label>
+                        </div>
+                    </td>
+                </tr>
+                <tr id="specialization-row">
+                    <td><label for="spec">Specialization:</label></td>
+                    <td>
+                        <select name="spec" id="spec">
+                            <%- include('../views_ejs/partials/specialties.ejs') %>
+                        </select>
+                    </td>
+                </tr>
+                <tr>
+                    <td><label for="city">Select a City or Town:</label></td>
+                    <td>
+                        <select name="city" id="city">
+                            <%- include('../views_ejs/partials/cities.ejs') %>
+                        </select>
+                    </td>
+                </tr>
+                <tr><td colspan="2">OR</td></tr>
+                <tr>
+                    <td><label for="postal">Enter the first three characters of a postal code:</label></td>
+                    <td><input name="postal" type="text" maxlength="3" pattern="[A-Za-z0-9]*" id="postal"></td>
+                </tr>
+                <tr>
+                    <td colspan="2"><input class="button" type="submit" value="Get Excel file"/></td>
+                </tr>
+            </table>
+        </fieldset>
+    </form>
+    <% if (error) { %><p class="error"><%= error %></p><% } %>
+    <p id="status"></p>
+    <script>
+      var specRow = document.getElementById('specialization-row');
+      function syncSpecRow() {
+        specRow.style.display = document.getElementById('specialization').checked ? '' : 'none';
+      }
+      document.getElementById('familyDoctor').onclick = syncSpecRow;
+      document.getElementById('specialization').onclick = syncSpecRow;
+      syncSpecRow();
+      document.getElementById('search-form').onsubmit = function () {
+        document.getElementById('status').textContent = 'Scraping, the download will start when it is ready...';
+      };
+    </script>
+<% } else { %>
+    <h4>You are not logged in! Please <a href="/login">Log In</a> to continue</h4>
+<% } %>
+</body>
+</html>
