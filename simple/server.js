@@ -38,15 +38,11 @@ app.use(passport.session());
 app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use(require('../routes/auth'));
 
-function renderForm(req, res, error) {
-  res.status(error ? 400 : 200).render('form', {user: req.user, query: req.query, error: error || null});
-}
-
-app.get('/', (req, res) => renderForm(req, res));
+app.get('/', (req, res) => res.render('form', {user: req.user}));
 
 app.get('/download', async (req, res) => {
   if (!req.user) {
-    return res.redirect('/login');
+    return res.status(401).json({error: 'You are not logged in.'});
   }
   const params = {
     doctorType: req.query.doctorType,
@@ -56,12 +52,13 @@ app.get('/download', async (req, res) => {
   };
   try {
     const {doctors, split} = await scraper.scrape(params);
+    res.set('X-Scrape-Split', split ? '1' : '0');
     res.attachment(scraper.filename(params, split));
     res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.send(scraper.toXlsx(doctors));
   } catch (err) {
     console.error(`Scrape failed: ${err.message}`);
-    renderForm(req, res, err.message);
+    res.status(400).json({error: err.message});
   }
 });
 

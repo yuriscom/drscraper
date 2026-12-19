@@ -9,6 +9,7 @@
         .radio-group { display: flex; align-items: center; }
         .radio-group input[type="radio"] { width: 30px; }
         .error { color: red; }
+        .warning { color: #b35900; font-weight: bold; }
     </style>
 </head>
 <body>
@@ -29,9 +30,9 @@
                     <td>Select Doctor Type:</td>
                     <td>
                         <div class="radio-group">
-                            <input type="radio" id="familyDoctor" name="doctorType" value="family" <%= query.doctorType === 'spec' ? '' : 'checked' %> />
+                            <input type="radio" id="familyDoctor" name="doctorType" value="family" checked />
                             <label for="familyDoctor">Family Doctor</label>
-                            <input type="radio" id="specialization" name="doctorType" value="spec" <%= query.doctorType === 'spec' ? 'checked' : '' %> />
+                            <input type="radio" id="specialization" name="doctorType" value="spec" />
                             <label for="specialization">Specialization</label>
                         </div>
                     </td>
@@ -63,9 +64,8 @@
             </table>
         </fieldset>
     </form>
-    <% if (error) { %><p class="error"><%= error %></p><% } %>
-    <p>A postal code search with more than 100 results is split into several smaller searches. The result may be incomplete; the file name then ends with "split_may_be_incomplete".</p>
     <p id="status"></p>
+    <p id="warning" class="warning"></p>
     <script>
       var specRow = document.getElementById('specialization-row');
       function syncSpecRow() {
@@ -74,8 +74,38 @@
       document.getElementById('familyDoctor').onclick = syncSpecRow;
       document.getElementById('specialization').onclick = syncSpecRow;
       syncSpecRow();
-      document.getElementById('search-form').onsubmit = function () {
-        document.getElementById('status').textContent = 'Scraping, the download will start when it is ready...';
+      var form = document.getElementById('search-form');
+      var statusEl = document.getElementById('status');
+      var warningEl = document.getElementById('warning');
+      form.onsubmit = async function (event) {
+        event.preventDefault();
+        var submit = form.querySelector('input[type="submit"]');
+        submit.disabled = true;
+        statusEl.className = '';
+        statusEl.textContent = 'Scraping, please wait...';
+        warningEl.textContent = '';
+        try {
+          var response = await fetch('/download?' + new URLSearchParams(new FormData(form)));
+          if (!response.ok) {
+            throw new Error((await response.json()).error);
+          }
+          var blob = await response.blob();
+          var name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '');
+          var link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = name ? name[1] : 'data.xlsx';
+          link.click();
+          URL.revokeObjectURL(link.href);
+          statusEl.textContent = 'Done. The Excel file has been downloaded.';
+          if (response.headers.get('X-Scrape-Split') === '1') {
+            warningEl.textContent = 'Warning: this search had more than 100 results, so it was split into several smaller searches. The file may be incomplete.';
+          }
+        } catch (err) {
+          statusEl.className = 'error';
+          statusEl.textContent = err.message || 'Something went wrong.';
+        } finally {
+          submit.disabled = false;
+        }
       };
     </script>
 <% } else { %>
