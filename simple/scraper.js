@@ -4,6 +4,7 @@ const doctorParser = require('../tasks/generators/ds/doctor-parser');
 
 const BASE_URL = 'https://register.cpso.on.ca';
 const DETAIL_CONCURRENCY = 5;
+const SPLIT_CONCURRENCY = 3;
 
 const http = axios.create({
   baseURL: BASE_URL,
@@ -31,16 +32,43 @@ function buildSearchForm({doctorType, spec, city, postal}) {
 }
 
 // totalcount is -1 when the registry refuses a search with more than 100 matches.
-async function search(params) {
-  const {data} = await http.post('/Get-Search-Results/', buildSearchForm(params));
+async function runSearch(form) {
+  const {data} = await http.post('/Get-Search-Results/', form);
   const body = typeof data === 'string' ? JSON.parse(data) : data;
-  if (body.totalcount === -1) {
+  return {overCap: body.totalcount === -1, results: body.results || []};
+}
+
+// lastName matches anywhere in the name, so the 26 single-letter searches together cover every doctor
+// unless one of them is itself over the cap.
+async function searchByLetter(params) {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const parts = await mapWithConcurrency(letters, SPLIT_CONCURRENCY, (letter) => {
+    const form = buildSearchForm(params);
+    form.set('lastName', letter);
+    return runSearch(form);
+  });
+  const byNumber = new Map();
+  parts.forEach((part) => part.results.forEach((result) => byNumber.set(result.cpsonumber, result)));
+  const overCapLetters = letters.filter((letter, i) => parts[i].overCap);
+  if (overCapLetters.length) {
+    console.warn(`Split search still over the cap for letters: ${overCapLetters.join(', ')}`);
+  }
+  return [...byNumber.values()];
+}
+
+async function search(params) {
+  const first = await runSearch(buildSearchForm(params));
+  let results = first.results;
+  const split = first.overCap && !params.city && Boolean(params.postal);
+  if (split) {
+    results = await searchByLetter(params);
+  } else if (first.overCap) {
     throw new Error('More than 100 results. Narrow the search (the registry does not return larger result sets).');
   }
-  if (!body.results || body.results.length === 0) {
+  if (results.length === 0) {
     throw new Error('No results found.');
   }
-  return body.results;
+  return {results, split};
 }
 
 function detailUrl(cpsoNumber) {
@@ -101,26 +129,27 @@ async function mapWithConcurrency(items, limit, fn) {
 }
 
 async function scrape(params) {
-  const results = await search(params);
-  return mapWithConcurrency(results, DETAIL_CONCURRENCY, fetchDoctor);
+  const {results, split} = await search(params);
+  const doctors = await mapWithConcurrency(results, DETAIL_CONCURRENCY, fetchDoctor);
+  return {doctors, split};
 }
 
 function toXlsx(doctors) {
   return Buffer.from(json2xls(doctors), 'binary');
 }
 
-function filename({doctorType, spec, city, postal}) {
+function filename({doctorType, spec, city, postal}, split) {
   const kind = doctorType === 'family' ? 'family' : (spec || 'any');
   const safe = (value) => String(value || '0').replace(/[^\w-]+/g, '_');
-  return `data_spec${safe(kind)}_city${safe(city)}_postal${safe(postal)}.xlsx`;
+  return `data_spec${safe(kind)}_city${safe(city)}_postal${safe(postal)}${split ? '_split_may_be_incomplete' : ''}.xlsx`;
 }
 
 module.exports = {scrape, toXlsx, filename};
 
 if (require.main === module) {
   const args = require('yargs-parser')(process.argv.slice(2), {string: ['postal', 'city', 'spec', 'doctorType', 'out']});
-  scrape(args).then((doctors) => {
-    console.log(`${doctors.length} doctors`);
+  scrape(args).then(({doctors, split}) => {
+    console.log(`${doctors.length} doctors${split ? ' (split search, may be incomplete)' : ''}`);
     if (args.out) {
       require('fs').writeFileSync(args.out, toXlsx(doctors));
       console.log(`Wrote ${args.out}`);

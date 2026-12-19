@@ -55,8 +55,8 @@ app.get('/download', async (req, res) => {
     postal: req.query.postal
   };
   try {
-    const doctors = await scraper.scrape(params);
-    res.attachment(scraper.filename(params));
+    const {doctors, split} = await scraper.scrape(params);
+    res.attachment(scraper.filename(params, split));
     res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.send(scraper.toXlsx(doctors));
   } catch (err) {
